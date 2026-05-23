@@ -1,0 +1,19 @@
+shipper:
+  watch_dir: /Users/xdy/Workplace/hushine/golang-lib/examples/e2e-local-out
+  patterns:
+    - "*.log"
+  interval: 1s
+  checkpoint_dir: /Users/xdy/Workplace/hushine/golang-lib/examples/e2e-local-out/.shipper/checkpoints
+
+elasticsearch:
+  addresses:
+    - http://192.168.66.13:9200
+  index_prefix: app-logs
+  username: ""
+  password: ""
+  tls_enabled: false
+
+buffer:
+  size: 10000
+  max_retries: 3
+  retry_base_delay: 1s

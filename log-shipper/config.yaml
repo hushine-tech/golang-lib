@@ -1,0 +1,19 @@
+shipper:
+  watch_dir: /var/log/app
+  patterns:
+    - "*.log"
+  interval: 1s
+  checkpoint_dir: /var/log/app/.shipper/checkpoints
+
+elasticsearch:
+  addresses:
+    - http://elasticsearch:9200
+  index_prefix: app-logs
+  username: ""
+  password: ""
+  tls_enabled: false
+
+buffer:
+  size: 10000
+  max_retries: 3
+  retry_base_delay: 1s

@@ -1,0 +1,126 @@
+package errors
+
+import (
+	"testing"
+
+	"github.com/hushine-tech/golang-lib/pkg/errors/codes"
+	grpccodes "google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+func TestToGRPCStatus_KnownCodes(t *testing.T) {
+	tests := []struct {
+		code     int
+		wantGRPC grpccodes.Code
+	}{
+		{codes.Internal, grpccodes.Internal},
+		{codes.NotFound, grpccodes.NotFound},
+		{codes.InvalidParam, grpccodes.InvalidArgument},
+		{codes.Timeout, grpccodes.DeadlineExceeded},
+		{codes.Unauthorized, grpccodes.Unauthenticated},
+		{codes.Forbidden, grpccodes.PermissionDenied},
+	}
+	for _, tt := range tests {
+		ce := New(tt.code, 500, "test")
+		st := ToGRPCStatus(ce)
+		if st.Code() != tt.wantGRPC {
+			t.Errorf("ToGRPCStatus(code=%d): gRPC code = %v, want %v", tt.code, st.Code(), tt.wantGRPC)
+		}
+		if st.Message() != "test" {
+			t.Errorf("message = %q, want test", st.Message())
+		}
+	}
+}
+
+func TestToGRPCStatus_UnknownCodeFallsBackToInternal(t *testing.T) {
+	ce := New(55001, 500, "service error")
+	st := ToGRPCStatus(ce)
+	if st.Code() != grpccodes.Internal {
+		t.Errorf("unknown code: gRPC code = %v, want Internal", st.Code())
+	}
+}
+
+func TestToGRPCStatus_Nil(t *testing.T) {
+	st := ToGRPCStatus(nil)
+	if st.Code() != grpccodes.OK {
+		t.Errorf("nil: gRPC code = %v, want OK", st.Code())
+	}
+}
+
+func TestFromGRPCStatus_WithDetails(t *testing.T) {
+	orig := &CommonError{
+		Code:       codes.InvalidParam,
+		Message:    "bad field",
+		Source:     "svc-a",
+		HTTPStatus: 400,
+	}
+	st := ToGRPCStatus(orig)
+	got := FromGRPCStatus(st)
+
+	if got.Code != orig.Code {
+		t.Errorf("Code = %d, want %d", got.Code, orig.Code)
+	}
+	if got.Message != orig.Message {
+		t.Errorf("Message = %q, want %q", got.Message, orig.Message)
+	}
+	if got.Source != orig.Source {
+		t.Errorf("Source = %q, want %q", got.Source, orig.Source)
+	}
+	if got.HTTPStatus != orig.HTTPStatus {
+		t.Errorf("HTTPStatus = %d, want %d", got.HTTPStatus, orig.HTTPStatus)
+	}
+}
+
+func TestFromGRPCStatus_PlainStatusNoDetails(t *testing.T) {
+	st := status.New(grpccodes.NotFound, "user not found")
+	got := FromGRPCStatus(st)
+
+	if got.Code != codes.NotFound {
+		t.Errorf("Code = %d, want %d (NotFound)", got.Code, codes.NotFound)
+	}
+	if got.Message != "user not found" {
+		t.Errorf("Message = %q", got.Message)
+	}
+	if got.HTTPStatus != 404 {
+		t.Errorf("HTTPStatus = %d, want 404", got.HTTPStatus)
+	}
+}
+
+func TestFromGRPCStatus_Nil(t *testing.T) {
+	got := FromGRPCStatus(nil)
+	if got != nil {
+		t.Error("FromGRPCStatus(nil) should return nil")
+	}
+}
+
+func TestFromGRPCStatus_OK(t *testing.T) {
+	st := status.New(grpccodes.OK, "")
+	got := FromGRPCStatus(st)
+	if got != nil {
+		t.Error("FromGRPCStatus(OK) should return nil")
+	}
+}
+
+func TestRoundTrip(t *testing.T) {
+	tests := []*CommonError{
+		{Code: codes.Timeout, Message: "timeout", Source: "svc-b", HTTPStatus: 504},
+		{Code: codes.InvalidParam, Message: "bad", Source: "svc-a", HTTPStatus: 400},
+		{Code: codes.Internal, Message: "panic", Source: "middleware/grpc", HTTPStatus: 500},
+	}
+	for _, orig := range tests {
+		st := ToGRPCStatus(orig)
+		got := FromGRPCStatus(st)
+		if got.Code != orig.Code {
+			t.Errorf("round-trip Code: %d → %d", orig.Code, got.Code)
+		}
+		if got.Message != orig.Message {
+			t.Errorf("round-trip Message: %q → %q", orig.Message, got.Message)
+		}
+		if got.Source != orig.Source {
+			t.Errorf("round-trip Source: %q → %q", orig.Source, got.Source)
+		}
+		if got.HTTPStatus != orig.HTTPStatus {
+			t.Errorf("round-trip HTTPStatus: %d → %d", orig.HTTPStatus, got.HTTPStatus)
+		}
+	}
+}

@@ -1,0 +1,16 @@
+{
+  "name": "es-sink-app-logs",
+  "config": {
+    "connector.class": "org.apache.kafka.connect.elasticsearch.ElasticsearchSinkConnector",
+    "hosts": "http://elasticsearch:9200",
+    "topics": "app-logs-access,app-logs-sql,app-logs-root,app-logs-ext_api,app-logs-system,app-logs",
+    "key.converter": "org.apache.kafka.connect.storage.StringConverter",
+    "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "value.converter.schemas.enable": "false",
+    "type.name": "_doc",
+    "index.name": "app-logs",
+    "index.offset.flush.interval.ms": "1000",
+    "behavior.on.malformed.documents": "warn",
+    "drop.invalid.message": "true"
+  }
+}

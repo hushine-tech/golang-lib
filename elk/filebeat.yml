@@ -1,0 +1,48 @@
+filebeat.inputs:
+  - type: log
+    enabled: true
+    paths:
+      - /var/log/app/*.log
+    json.keys_under_root: true
+    json.add_error_key: true
+    json.message_key: message
+    json.expand_keys: true
+    fields:
+      environment: production
+    fields_under_root: true
+    close_inactive: 5m
+    scan_frequency: 10s
+    harvester_buffer_size: 16384
+
+output.elasticsearch:
+  hosts: ["elasticsearch:9200"]
+  index: "app-logs-%{[fields.type]}-%{+yyyy.MM.dd}"
+  bulk_max_size: 50
+  worker: 1
+
+setup.template.enabled: true
+setup.template.name: "app-logs"
+setup.template.pattern: "app-logs-*"
+setup.template.settings:
+  index.number_of_shards: 1
+  index.number_of_replicas: 0
+
+setup.ilm.enabled: true
+setup.ilm.rollover_alias: "app-logs"
+setup.ilm.pattern: "{now/d}-000001"
+setup.ilm.policy_name: "app-logs-policy"
+
+setup.kibana:
+  host: "kibana:5601"
+
+processors:
+  - timestamp:
+      field: timestamp
+      layouts:
+        - '2006-01-02T15:04:05.000000000Z07:00'
+        - '2006-01-02T15:04:05.000Z07:00'
+      test:
+        - '2026-03-20T15:04:05.123+08:00'
+  - drop_fields:
+      fields: ["host"]
+      ignore_missing: true

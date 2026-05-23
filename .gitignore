@@ -1,0 +1,13 @@
+/logs
+__pycache__/
+*.pyc
+.pytest_cache/
+.claude/
+.cursor/
+.idea/
+.opencode/
+/pkg/log/demo
+/pkg/log/demo_bin
+
+# Local process documents live outside the code repository.
+/openspec/

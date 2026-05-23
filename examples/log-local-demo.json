@@ -1,0 +1,14 @@
+{
+  "output_dir": "./e2e-local-out",
+  "kafka": {
+    "enabled": false
+  },
+  "local_file": {
+    "enabled": true
+  },
+  "tracing": {
+    "enabled": false,
+    "endpoint": "",
+    "service_name": "my-service"
+  }
+}

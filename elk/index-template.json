@@ -1,0 +1,98 @@
+{
+  "index_patterns": ["app-logs*"],
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0,
+      "index.lifecycle.name": "app-logs-policy",
+      "index.lifecycle.rollover_alias": "app-logs"
+    },
+    "mappings": {
+      "properties": {
+        "timestamp": {
+          "type": "date",
+          "format": "strict_date_optional_time||epoch_millis"
+        },
+        "log_time": {
+          "type": "date",
+          "format": "strict_date_optional_time||yyyy-MM-dd'T'HH:mm:ss.SSSZ"
+        },
+        "level": {
+          "type": "keyword"
+        },
+        "type": {
+          "type": "keyword"
+        },
+        "host": {
+          "type": "keyword"
+        },
+        "message": {
+          "type": "text",
+          "fields": {
+            "keyword": {
+              "type": "keyword",
+              "ignore_above": 256
+            }
+          }
+        },
+        "session_id": {
+          "type": "keyword"
+        },
+        "method": {
+          "type": "keyword"
+        },
+        "path": {
+          "type": "keyword"
+        },
+        "request_header": {
+          "type": "object",
+          "enabled": false
+        },
+        "request_params": {
+          "type": "object",
+          "enabled": true
+        },
+        "request_body": {
+          "type": "text"
+        },
+        "response_body": {
+          "type": "text"
+        },
+        "http_status": {
+          "type": "integer"
+        },
+        "latency_ms": {
+          "type": "long"
+        },
+        "api_name": {
+          "type": "keyword"
+        },
+        "url": {
+          "type": "keyword"
+        },
+        "full_url": {
+          "type": "keyword"
+        },
+        "endpoint": {
+          "type": "keyword"
+        },
+        "event_type": {
+          "type": "keyword"
+        },
+        "direction": {
+          "type": "keyword"
+        },
+        "frame": {
+          "type": "text"
+        },
+        "statement": {
+          "type": "text"
+        },
+        "rows_affected": {
+          "type": "long"
+        }
+      }
+    }
+  },
+  "priority": 200
+}

@@ -1,0 +1,17 @@
+{
+  "output_dir": "./tmp-kafka-out",
+  "kafka": {
+    "enabled": true,
+    "brokers": ["localhost:9092"],
+    "topic": "app-logs",
+    "topic_prefix": "app-logs"
+  },
+  "local_file": {
+    "enabled": false
+  },
+  "tracing": {
+    "enabled": true,
+    "endpoint": "http://localhost:4318",
+    "service_name": "my-service"
+  }
+}

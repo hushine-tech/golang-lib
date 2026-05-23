@@ -1,0 +1,159 @@
+services:
+  # ============================================
+  # Kafka（KRaft 模式，无需 Zookeeper）
+  # ============================================
+  # ⚠ 重要:
+  #   INTERNAL://kafka:9092 只给同 Docker network 容器使用。
+  #   宿主机或其他机器上的业务服务请连接 EXTERNAL listener: <host-ip>:19092。
+  kafka:
+    image: apache/kafka:3.7.0
+    container_name: kafka
+    init: true
+    ports:
+      - "9092:9092"
+      - "19092:19092"
+    environment:
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_NODE_ID: 1
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:9092,EXTERNAL://0.0.0.0:19092,CONTROLLER://0.0.0.0:9093
+      # INTERNAL://kafka:9092 — 容器间通信（kafka-es-bridge 等）
+      # EXTERNAL://${KAFKA_EXTERNAL_HOST}:19092 — 非容器客户端（备选，需确保端口映射正常）
+      # 非容器客户端连接 19092，metadata 会返回 ${KAFKA_EXTERNAL_HOST}:19092。
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://${KAFKA_EXTERNAL_HOST:-192.168.88.10}:19092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    networks:
+      - elk
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "timeout 5 /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 || exit 1"]
+      interval: 30s
+      timeout: 20s
+      retries: 20
+      start_period: 10m
+
+  # ============================================
+  # Kafka → Elasticsearch
+  # ============================================
+  kafka-es-bridge:
+    build:
+      context: ./kafka-es-bridge
+      dockerfile: Dockerfile
+    container_name: kafka-es-bridge
+    depends_on:
+      kafka:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+    environment:
+      KAFKA_BROKERS: kafka:9092
+      # ⚠ 必须列出所有按类型分的 topic。golang-lib 按 topic_prefix-{type} 写入，
+      #   例如 app-logs-access, app-logs-system 等。如果只写 "app-logs" 则只消费
+      #   通用 topic，按类型分的 topic 中的日志不会进入 ES。
+      KAFKA_TOPICS: app-logs-system,app-logs-access,app-logs-ext_api,app-logs-websocket,app-logs-sql,app-logs-root,app-logs-grpc_access,app-logs-grpc_ext,app-logs-kafka_sent,app-logs-kafka_recv
+      KAFKA_GROUP_ID: kafka-es-bridge
+      ES_URL: http://elasticsearch:9200
+      ES_INDEX_PREFIX: app-logs
+      BATCH_SIZE: "200"
+      BATCH_FLUSH_MS: "2000"
+      DROP_INVALID_JSON: "true"
+    networks:
+      - elk
+    restart: unless-stopped
+
+  # ============================================
+  # Elasticsearch
+  # ============================================
+  elasticsearch:
+    image: elasticsearch:8.11.0
+    container_name: elasticsearch
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - "ES_JAVA_OPTS=-Xms2g -Xmx2g"
+      - cluster.name=app-logs-cluster
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    ports:
+      - "9200:9200"
+      - "9300:9300"
+    networks:
+      - elk
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s http://localhost:9200 >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  # ============================================
+  # Kibana
+  # ============================================
+  kibana:
+    image: kibana:8.11.0
+    container_name: kibana
+    environment:
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+      - SERVER_NAME=kibana
+      - SERVER_HOST=0.0.0.0
+    ports:
+      - "5601:5601"
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    networks:
+      - elk
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s http://localhost:5601/api/status || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  # ============================================
+  # Jaeger all-in-one（分布式链路追踪）
+  # UI: http://localhost:16686
+  # OTLP HTTP: http://localhost:4318
+  # ============================================
+  jaeger:
+    image: jaegertracing/all-in-one:1.57
+    container_name: jaeger
+    ports:
+      - "16686:16686"   # Jaeger UI
+      - "4318:4318"     # OTLP HTTP receiver
+      - "4317:4317"     # OTLP gRPC receiver
+    environment:
+      - COLLECTOR_OTLP_ENABLED=true
+      - MEMORY_MAX_TRACES=${JAEGER_MEMORY_MAX_TRACES:-10000}
+    networks:
+      - elk
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:16686/api/services || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  es_data:
+    driver: local
+  kafka_data:
+    driver: local
+
+networks:
+  elk:
+    external: true
+    name: app-logs-net
