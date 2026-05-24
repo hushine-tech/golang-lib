@@ -17,7 +17,7 @@
 │  OTLPSpanExporter    │                         │  Query API                 │
 └──────────────────────┘                         │     ↓                      │
       ×4 服务                                     │  UI (:16686)   ← 浏览器访问 │
-   account-service                               └────────────────────────────┘
+   core-service                               └────────────────────────────┘
    quant-handler
    strategy-service (Python)
    scraper
@@ -87,9 +87,9 @@ bash scripts/verify_tracing.sh
 ```
 
 该脚本做了:
-- POST `/api/auth/signup` 触发 quant-handler → account-service
+- POST `/api/auth/signup` 触发 quant-handler → core-service
 - 等 OTLP batch flush(默认 7s)
-- 查询 Jaeger API,确认 trace 覆盖 {quant-handler, account-service}
+- 查询 Jaeger API,确认 trace 覆盖 {quant-handler, core-service}
 - 查询 ES `app-logs-*`,确认 `trace_id` 字段已落盘
 
 ---
@@ -157,7 +157,7 @@ networks:
 
 ## 业务服务如何接入
 
-### Go 服务(`account-service` / `quant-handler` / `scraper`)
+### Go 服务(`core-service` / `quant-handler` / `scraper`)
 
 Go 服务复用 `golang-lib` 三处:
 
@@ -261,7 +261,7 @@ log:
   tracing:
     enabled: true                          # opt-in;false 时挂 noop provider
     endpoint: "http://192.168.66.13:4318"  # OTLP HTTP receiver
-    service_name: "account-service"         # Jaeger UI 里显示的 service 名
+    service_name: "core-service"         # Jaeger UI 里显示的 service 名
 ```
 
 ### Env var override(Python / Go 一致)
@@ -281,14 +281,14 @@ log:
 ```bash
 bash scripts/verify_tracing.sh
 # => ✓ found trace: <trace_id>
-# => ✓ services in trace: account-service,quant-handler
+# => ✓ services in trace: core-service,quant-handler
 # => ✓ ES has N log entries carrying this trace_id
 ```
 
-预期服务集可覆盖更广(含 strategy-service；order.v1 由 account-service 承载):
+预期服务集可覆盖更广(含 strategy-service；order.v1 由 core-service 承载):
 
 ```bash
-EXPECT_SERVICES=quant-handler,account-service,strategy-service \
+EXPECT_SERVICES=quant-handler,core-service,strategy-service \
   RUN_E2E=1 bash scripts/verify_tracing.sh
 ```
 
