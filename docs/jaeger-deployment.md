@@ -209,7 +209,7 @@ Python 侧三处:
 2. **`strategy-library/utils/log/grpc_interceptors.ServerAccessInterceptor`** — Python gRPC server 入站
 3. **`strategy-library/utils/log/grpc_interceptors.ClientExtInterceptor`** — Python gRPC client 出站
 
-`run_grpc_server.py`:
+`hushine-runtime start`（实现位于 `strategy-service/strategy_service/cli/hushine_runtime.py`）:
 
 ```python
 from strategy_service.config import Config
@@ -228,7 +228,7 @@ def main() -> None:
     cfg = Config.load(args.config); cfg.apply_env_overrides()
 
     _init_log_with_kafka(cfg)
-    _init_tracer(cfg)                       # ← 必须在 grpc.server 前
+    _init_tracer(cfg)                       # ← 必须在 RuntimeChannel client/server setup 前
     server = grpc.server(
         futures.ThreadPoolExecutor(max_workers=10),
         interceptors=[ServerAccessInterceptor()],
