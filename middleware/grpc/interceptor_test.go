@@ -12,6 +12,7 @@ import (
 	elog "github.com/hushine-tech/golang-lib/pkg/log"
 	basegrpc "google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 )
@@ -39,6 +40,13 @@ type testAddr string
 
 func (a testAddr) Network() string { return "tcp" }
 func (a testAddr) String() string  { return string(a) }
+
+type fakeServerStream struct {
+	basegrpc.ServerStream
+	ctx context.Context
+}
+
+func (s *fakeServerStream) Context() context.Context { return s.ctx }
 
 func TestUnaryServerInterceptorSuccess(t *testing.T) {
 	logger := &captureGRPCLogger{}
@@ -77,6 +85,42 @@ func TestUnaryServerInterceptorSuccess(t *testing.T) {
 	}
 	if e.RequestParams["symbol"] != "BTCUSDT" {
 		t.Fatalf("unexpected request map: %+v", e.RequestParams)
+	}
+}
+
+func TestStreamServerInterceptorSuccessExtractsMetadataAndLogs(t *testing.T) {
+	logger := &captureGRPCLogger{}
+	interceptor := StreamServerInterceptor(logger)
+	md := metadata.Pairs(
+		"x-session-id", "sess-stream",
+		"traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+	)
+	ctx := metadata.NewIncomingContext(context.Background(), md)
+	ctx = peer.NewContext(ctx, &peer.Peer{Addr: testAddr("127.0.0.1:50055")})
+	stream := &fakeServerStream{ctx: ctx}
+	info := &basegrpc.StreamServerInfo{FullMethod: "/runtime.worker.v1.RuntimeWorkerAgent/Connect"}
+
+	err := interceptor(nil, stream, info, func(_ any, stream basegrpc.ServerStream) error {
+		if got := elog.GetSessionID(stream.Context()); got != "sess-stream" {
+			t.Fatalf("session id = %q, want sess-stream", got)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("expected nil error, got %v", err)
+	}
+	if len(logger.entries) != 1 {
+		t.Fatalf("expected 1 log entry, got %d", len(logger.entries))
+	}
+	entry := logger.entries[0]
+	if entry.Method != "/runtime.worker.v1.RuntimeWorkerAgent/Connect" {
+		t.Fatalf("method = %q", entry.Method)
+	}
+	if entry.ClientIP != "127.0.0.1" {
+		t.Fatalf("client ip = %q", entry.ClientIP)
+	}
+	if entry.StatusCode != int(codes.OK) {
+		t.Fatalf("status code = %d", entry.StatusCode)
 	}
 }
 

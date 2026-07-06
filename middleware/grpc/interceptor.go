@@ -115,6 +115,71 @@ func UnaryServerInterceptor(logger grpcAccessLogger) grpc.UnaryServerInterceptor
 	}
 }
 
+func StreamServerInterceptor(logger grpcAccessLogger) grpc.StreamServerInterceptor {
+	tracer := otel.Tracer("middleware/grpc")
+	return func(srv any, stream grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) (retErr error) {
+		start := time.Now()
+		ctx := stream.Context()
+		if md, ok := metadata.FromIncomingContext(ctx); ok {
+			if vals := md.Get("x-session-id"); len(vals) > 0 && vals[0] != "" {
+				ctx = elog.WithSessionID(ctx, vals[0])
+			} else {
+				ctx = elog.WithSessionID(ctx, "")
+			}
+			ctx = otel.GetTextMapPropagator().Extract(ctx, grpcMetadataCarrier(md))
+		} else {
+			ctx = elog.WithSessionID(ctx, "")
+		}
+
+		method := ""
+		if info != nil {
+			method = info.FullMethod
+		}
+		ctx, span := tracer.Start(ctx, method)
+		defer span.End()
+		wrapped := &contextServerStream{ServerStream: stream, ctx: ctx}
+
+		defer func() {
+			if rv := recover(); rv != nil {
+				msg := fmt.Sprintf("grpc stream handler panic: %v\n%s", rv, debug.Stack())
+				logPanic(ctx, logger, msg)
+				ce := &cerrors.CommonError{
+					Code:       ecodes.Internal,
+					Message:    fmt.Sprintf("grpc stream handler panic: %v", rv),
+					Source:     "middleware/grpc",
+					HTTPStatus: 500,
+				}
+				retErr = cerrors.ToGRPCStatus(ce).Err()
+			}
+
+			st := status.Convert(retErr)
+			entry := elog.GRPCAccessLogEntry{
+				Method:        method,
+				ClientIP:      clientIPFromContext(ctx),
+				LatencyMs:     time.Since(start).Milliseconds(),
+				StatusCode:    int(st.Code()),
+				Error:         errorText(retErr),
+				RequestParams: map[string]any{},
+				Response:      map[string]any{},
+			}
+			if logger != nil {
+				logger.GRPCAccess(ctx, entry)
+			}
+		}()
+
+		return handler(srv, wrapped)
+	}
+}
+
+type contextServerStream struct {
+	grpc.ServerStream
+	ctx context.Context
+}
+
+func (s *contextServerStream) Context() context.Context {
+	return s.ctx
+}
+
 func requestParamsForLog(method string, req any) map[string]any {
 	if _, ok := sensitiveRequestMethods[method]; ok {
 		return map[string]any{"redacted": true}
