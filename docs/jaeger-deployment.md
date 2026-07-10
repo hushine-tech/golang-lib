@@ -19,7 +19,7 @@
       ×4 服务                                     │  UI (:16686)   ← 浏览器访问 │
    core-service                               └────────────────────────────┘
    quant-handler
-   strategy-service (Python)
+   strategy-service (Go agent / Python worker)
    scraper
 ```
 
@@ -201,40 +201,21 @@ func main() {
 
 `scraper` 是个例外:历史原因它继续从 `log-config.json` 里读 tracing 配置(不走 `config.yaml`),init 用的是 `elog.InitTracer("log-config.json")`。其余 3 个 Go 服务都从 `config.yaml` 的 `log.tracing:` 读。
 
-### Python 服务(`strategy-service`)
+### Strategy runtime (`strategy-service`)
 
-Python 侧三处:
+The Go runtime-agent owns RuntimeChannel and launches one Python
+`hushine-session-worker` per session. The agent initializes its logging and
+tracing before connecting to RuntimeChannel; the Python worker initializes its
+process logger before serving local worker RPCs. Start the platform runtime with
+`make build` followed by `scripts/start-runtime-agent.sh -- --config
+./config.yaml`; use `scripts/start-bare-runtime-debugpy.sh` for guarded local
+breakpoint debugging.
+
+Python tracing compatibility helpers remain available at:
 
 1. **`strategy-library/utils/log/tracer.py` 的 `init_tracer(service_name, endpoint)`**
 2. **`strategy-library/utils/log/grpc_interceptors.ServerAccessInterceptor`** — Python gRPC server 入站
 3. **`strategy-library/utils/log/grpc_interceptors.ClientExtInterceptor`** — Python gRPC client 出站
-
-`hushine-runtime start`（实现位于 `strategy-service/strategy_service/cli/hushine_runtime.py`）:
-
-```python
-from strategy_service.config import Config
-
-def _init_tracer(cfg: Config) -> None:
-    t = cfg.log.tracing
-    if not t.enabled:
-        return
-    try:
-        from utils.log.tracer import init_tracer
-        init_tracer(service_name=t.service_name, endpoint=t.endpoint)
-    except Exception as e:
-        logger.warning("init_tracer failed: %s", e)
-
-def main() -> None:
-    cfg = Config.load(args.config); cfg.apply_env_overrides()
-
-    _init_log_with_kafka(cfg)
-    _init_tracer(cfg)                       # ← 必须在 RuntimeChannel client/server setup 前
-    server = grpc.server(
-        futures.ThreadPoolExecutor(max_workers=10),
-        interceptors=[ServerAccessInterceptor()],
-    )
-    # ...
-```
 
 对于 gRPC client:
 

@@ -10,7 +10,6 @@
 | **middleware** | HTTP / gRPC / Kafka / SQL / WebSocket 中间件，自动记录请求/响应日志 |
 | **log-shipper** | 日志采集器，支持文件轮转和 checkpoint 持久化 |
 | **elk/kafka-es-bridge** | Kafka → Elasticsearch 数据桥接 |
-| **py_log** | Python 日志库（gRPC / Kafka / 本地文件） |
 
 ## 日志类型
 
@@ -59,7 +58,6 @@ elemental/
 │       ├── harvester/   # 日志收割
 │       ├── rotation/    # 文件轮转
 │       └── checkpoint/  # checkpoint 持久化
-├── py_log/              # Python 日志库
 └── docs/                # 部署文档
 ```
 
@@ -139,23 +137,35 @@ elemental/
 ## 使用示例
 
 ```go
-import "github.com/hushine-tech/golang-lib/middleware/httpclient"
+import (
+    "net/http"
 
-client := httpclient.NewClient(httpclient.WithBaseURL("https://api.binance.com"))
-resp, err := client.Get(ctx, "/fapi/v1/klines", nil)
+    "github.com/hushine-tech/golang-lib/middleware/httpclient"
+)
+
+req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+if err != nil {
+    return err
+}
+client := httpclient.New(http.DefaultClient, loggerAdapter, "binance")
+resp, err := client.Do(ctx, req)
 // 请求会自动记录 ext_api 日志到 Kafka
 ```
 
 ```go
-import "github.com/hushine-tech/golang-lib/middleware/grpc"
+import (
+    grpcmw "github.com/hushine-tech/golang-lib/middleware/grpc"
+    "google.golang.org/grpc"
+)
 
-grpcServer := grpc.NewServer()
-grpcServer.UnaryInterceptor(grpc.ServerInterceptor()) // 记录 grpc_access 日志
+grpcServer := grpc.NewServer(
+    grpc.UnaryInterceptor(grpcmw.UnaryServerInterceptor(loggerAdapter)),
+)
 ```
 
 ## 依赖
 
-- **Go**: 1.21+
+- **Go**: 1.25.0
 - **Kafka**: 消息队列
 - **Elasticsearch**: 日志存储（可选）
 - **PostgreSQL / TimescaleDB**: SQL 日志存储（可选）
