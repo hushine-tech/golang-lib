@@ -5,6 +5,7 @@ import (
 	stderrors "errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -227,6 +228,41 @@ func TestJSON_CauseNotIncluded(t *testing.T) {
 	data, _ := json.Marshal(ce)
 	if strings.Contains(string(data), "secret cause") {
 		t.Error("JSON should not include cause")
+	}
+}
+
+func TestCommonErrorDetailsAreDefensivelyCopied(t *testing.T) {
+	input := map[string]string{"module": "google.cloud", "runtime_profile": "platform-python-3.13"}
+	common := New(codes.InvalidParam, 400, "dependency unavailable").WithDetails(input)
+	input["module"] = "mutated-input"
+	if common.Details["module"] != "google.cloud" {
+		t.Fatalf("Details module = %q, want defensive input copy", common.Details["module"])
+	}
+	copy := common.DetailsCopy()
+	copy["module"] = "mutated-copy"
+	if common.Details["module"] != "google.cloud" {
+		t.Fatalf("Details module = %q, want defensive output copy", common.Details["module"])
+	}
+}
+
+func TestJSON_DetailsRoundTrip(t *testing.T) {
+	original := New(codes.InvalidParam, 400, "dependency unavailable").WithDetails(map[string]string{
+		"code":                    "STRATEGY_DEPENDENCY_UNAVAILABLE",
+		"module":                  "google.cloud",
+		"runtime_profile":         "platform-python-3.13",
+		"runtime_profile_version": "1.0.0",
+		"image_build_id":          "build-1",
+	})
+	data, err := json.Marshal(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded CommonError
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(decoded.Details, original.Details) {
+		t.Fatalf("decoded details = %#v, want %#v", decoded.Details, original.Details)
 	}
 }
 

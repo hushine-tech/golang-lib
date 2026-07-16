@@ -3,8 +3,8 @@
 package errors
 
 import (
-	stderrors "errors"
 	"encoding/json"
+	stderrors "errors"
 	"fmt"
 
 	"github.com/hushine-tech/golang-lib/pkg/errors/codes"
@@ -13,10 +13,11 @@ import (
 // CommonError is a structured error carrying a business error code,
 // HTTP status for 4xx/5xx classification, source identifier, and an error chain.
 type CommonError struct {
-	Code       int    `json:"code"`
-	Message    string `json:"message"`
-	Source     string `json:"source"`
-	HTTPStatus int    `json:"http_status"`
+	Code       int               `json:"code"`
+	Message    string            `json:"message"`
+	Source     string            `json:"source"`
+	HTTPStatus int               `json:"http_status"`
+	Details    map[string]string `json:"details,omitempty"`
 	cause      error
 }
 
@@ -61,26 +62,29 @@ func (e *CommonError) IsServerError() bool {
 // MarshalJSON implements json.Marshaler.
 func (e *CommonError) MarshalJSON() ([]byte, error) {
 	type alias struct {
-		Code       int    `json:"code"`
-		Message    string `json:"message"`
-		Source     string `json:"source"`
-		HTTPStatus int    `json:"http_status"`
+		Code       int               `json:"code"`
+		Message    string            `json:"message"`
+		Source     string            `json:"source"`
+		HTTPStatus int               `json:"http_status"`
+		Details    map[string]string `json:"details,omitempty"`
 	}
 	return json.Marshal(&alias{
 		Code:       e.Code,
 		Message:    e.Message,
 		Source:     e.Source,
 		HTTPStatus: e.HTTPStatus,
+		Details:    cloneDetails(e.Details),
 	})
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
 func (e *CommonError) UnmarshalJSON(data []byte) error {
 	type alias struct {
-		Code       int    `json:"code"`
-		Message    string `json:"message"`
-		Source     string `json:"source"`
-		HTTPStatus int    `json:"http_status"`
+		Code       int               `json:"code"`
+		Message    string            `json:"message"`
+		Source     string            `json:"source"`
+		HTTPStatus int               `json:"http_status"`
+		Details    map[string]string `json:"details,omitempty"`
 	}
 	var a alias
 	if err := json.Unmarshal(data, &a); err != nil {
@@ -90,7 +94,36 @@ func (e *CommonError) UnmarshalJSON(data []byte) error {
 	e.Message = a.Message
 	e.Source = a.Source
 	e.HTTPStatus = a.HTTPStatus
+	e.Details = cloneDetails(a.Details)
 	return nil
+}
+
+// WithDetails attaches a defensive copy of structured, non-secret facts.
+func (e *CommonError) WithDetails(details map[string]string) *CommonError {
+	if e == nil {
+		return nil
+	}
+	e.Details = cloneDetails(details)
+	return e
+}
+
+// DetailsCopy returns a map callers may mutate without changing the error.
+func (e *CommonError) DetailsCopy() map[string]string {
+	if e == nil {
+		return nil
+	}
+	return cloneDetails(e.Details)
+}
+
+func cloneDetails(details map[string]string) map[string]string {
+	if len(details) == 0 {
+		return nil
+	}
+	copy := make(map[string]string, len(details))
+	for key, value := range details {
+		copy[key] = value
+	}
+	return copy
 }
 
 // --- Constructor functions ---

@@ -1,12 +1,44 @@
 package errors
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/hushine-tech/golang-lib/pkg/errors/codes"
 	grpccodes "google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
+
+func TestGRPCStatusRoundTripPreservesStructuredDetails(t *testing.T) {
+	original := New(codes.InvalidParam, 400, "Python module 'google.cloud' is not available").WithDetails(map[string]string{
+		"code":                    "STRATEGY_DEPENDENCY_UNAVAILABLE",
+		"module":                  "google.cloud",
+		"runtime_profile":         "platform-python-3.13",
+		"runtime_profile_version": "1.0.0",
+		"image_build_id":          "build-1",
+		"message":                 "Python module 'google.cloud' is not available",
+	})
+	got := FromGRPCStatus(ToGRPCStatus(original))
+	if !reflect.DeepEqual(got.Details, original.Details) {
+		t.Fatalf("round-trip details = %#v, want %#v", got.Details, original.Details)
+	}
+	original.Details["module"] = "mutated"
+	if got.Details["module"] != "google.cloud" {
+		t.Fatalf("round-trip details share caller map: %#v", got.Details)
+	}
+}
+
+func TestToGRPCStatusWithCodePreservesExplicitTransportCode(t *testing.T) {
+	common := New(codes.InvalidParam, 400, "runtime profile mismatch").WithDetails(map[string]string{"code": "RUNTIME_DEPENDENCY_PROFILE_MISMATCH"})
+	got := ToGRPCStatusWithCode(common, grpccodes.FailedPrecondition)
+	if got.Code() != grpccodes.FailedPrecondition {
+		t.Fatalf("gRPC code = %s, want FailedPrecondition", got.Code())
+	}
+	decoded := FromGRPCStatus(got)
+	if decoded.Details["code"] != "RUNTIME_DEPENDENCY_PROFILE_MISMATCH" {
+		t.Fatalf("decoded details = %#v", decoded.Details)
+	}
+}
 
 func TestToGRPCStatus_KnownCodes(t *testing.T) {
 	tests := []struct {

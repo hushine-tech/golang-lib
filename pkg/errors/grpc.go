@@ -59,6 +59,15 @@ func ToGRPCStatus(ce *CommonError) *status.Status {
 	if !ok {
 		grpcCode = grpccodes.Internal
 	}
+	return ToGRPCStatusWithCode(ce, grpcCode)
+}
+
+// ToGRPCStatusWithCode preserves an explicit transport status while carrying
+// the same CommonError JSON detail used by ToGRPCStatus.
+func ToGRPCStatusWithCode(ce *CommonError, grpcCode grpccodes.Code) *status.Status {
+	if ce == nil {
+		return status.New(grpccodes.OK, "")
+	}
 
 	st := status.New(grpcCode, ce.Message)
 
