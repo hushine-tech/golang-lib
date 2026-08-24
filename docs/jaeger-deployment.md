@@ -108,8 +108,8 @@ services:
       - "16685:16685"   # Jaeger Query gRPC API
       - "4318:4318"     # OTLP HTTP receiver ← 业务服务打这个
       - "4317:4317"     # OTLP gRPC receiver
-      - "14268:14268"   # Jaeger Thrift HTTP receiver (legacy)
-      - "14250:14250"   # Jaeger gRPC native receiver (legacy)
+      - "14268:14268"   # Jaeger Thrift HTTP receiver
+      - "14250:14250"   # Jaeger gRPC native receiver
     environment:
       - COLLECTOR_OTLP_ENABLED=true
       # 默认是 in-memory 存储(重启丢历史);要持久化见"升级路径"
@@ -131,7 +131,7 @@ networks:
 
 | 组件 | 作用 |
 |------|------|
-| Agent (legacy) | 老 UDP 批量转发(1.35+ 起官方不推荐) |
+| Agent (UDP) | UDP 批量转发（新部署使用 OTLP） |
 | Collector | **OTLP / Jaeger / Zipkin 接收端**,验证、批处理、限流 |
 | Query | 搜索 API + UI 后端(:16685/:16686) |
 | In-memory 存储 | 默认后端,进程重启就丢历史 |
@@ -211,7 +211,7 @@ process logger before serving local worker RPCs. Start the platform runtime with
 ./config.yaml`; use `scripts/start-bare-runtime-debugpy.sh` for guarded local
 breakpoint debugging.
 
-Python tracing compatibility helpers remain available at:
+Python tracing helpers are available at:
 
 1. **`strategy-library/utils/log/tracer.py` 的 `init_tracer(service_name, endpoint)`**
 2. **`strategy-library/utils/log/grpc_interceptors.ServerAccessInterceptor`** — Python gRPC server 入站
