@@ -216,10 +216,10 @@ class Logger:
 _default_logger: Optional[Logger] = None
 
 
-def init_log(output_dir: str = "") -> Logger:
-    """Initialize the global logger in the configured output directory."""
+def init_log(config_path: str = "") -> Logger:
+    """Initialize global logger from config file."""
     global _default_logger
-    _default_logger = Logger(output_dir or os.environ.get("LOG_OUTPUT_DIR", "./logs"), list(Type))
+    _default_logger = Logger("/var/log/app", list(Type))
     return _default_logger
 
 

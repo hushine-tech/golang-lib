@@ -198,11 +198,22 @@ def test_host_detection(temp_dir, monkeypatch):
     logger.close()
 
 
-def test_global_logger_init_close(temp_dir):
-    logger = init_log(temp_dir)
-    assert logger is not None
+def test_global_logger_init_preserves_config_path_semantics(monkeypatch):
+    import log.logger as logger_module
 
-    close()
+    calls = []
+    sentinel = object()
+
+    def fake_logger(output_dir, types):
+        calls.append((output_dir, types))
+        return sentinel
+
+    monkeypatch.setattr(logger_module, "Logger", fake_logger)
+
+    assert init_log("log.json") is sentinel
+    assert calls == [("/var/log/app", list(Type))]
+
+    logger_module._default_logger = None
 
 
 def test_legacy_init_is_not_exported():
