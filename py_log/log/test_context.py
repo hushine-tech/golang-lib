@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from log import Type, Level, AccessLog, ExtAPILog, SQLLog
-from log import Logger, init, close, session, get_session_id
+from log import Logger, init_log, close, session, get_session_id
 
 
 @pytest.fixture
@@ -199,10 +199,18 @@ def test_host_detection(temp_dir, monkeypatch):
 
 
 def test_global_logger_init_close(temp_dir):
-    logger = init(temp_dir, Type.ROOT, Type.ACCESS)
+    logger = init_log(temp_dir)
     assert logger is not None
 
     close()
+
+
+def test_legacy_init_is_not_exported():
+    import log
+    import log.logger as logger_module
+
+    assert not hasattr(log, "init")
+    assert not hasattr(logger_module, "init")
 
 
 def test_dual_timestamp(logger, temp_dir):
