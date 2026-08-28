@@ -1,6 +1,8 @@
 package errors
 
 import (
+	"encoding/json"
+	stderrors "errors"
 	"reflect"
 	"testing"
 
@@ -8,6 +10,7 @@ import (
 	grpccodes "google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 )
 
 func TestGRPCStatusRoundTripPreservesStructuredDetails(t *testing.T) {
@@ -70,6 +73,144 @@ func TestFromGRPCStatusErrorRoundTripPreservesExactTransportStatus(t *testing.T)
 			}
 		})
 	}
+}
+
+func TestDecodedCommonErrorRebuildsTransportStatusAfterVisibleMutation(t *testing.T) {
+	tests := []struct {
+		name   string
+		mutate func(*CommonError)
+	}{
+		{
+			name: "WithDetails",
+			mutate: func(err *CommonError) {
+				err.WithDetails(map[string]string{"reason": "enriched"})
+			},
+		},
+		{
+			name: "Message",
+			mutate: func(err *CommonError) {
+				err.Message = "current message"
+			},
+		},
+		{
+			name: "Code",
+			mutate: func(err *CommonError) {
+				err.Code = codes.Internal
+			},
+		},
+		{
+			name: "Details map",
+			mutate: func(err *CommonError) {
+				err.Details["reason"] = "direct mutation"
+			},
+		},
+		{
+			name: "Source",
+			mutate: func(err *CommonError) {
+				err.Source = "current-source"
+			},
+		},
+		{
+			name: "HTTPStatus",
+			mutate: func(err *CommonError) {
+				err.HTTPStatus = 409
+			},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			origin := commonErrorStatusWithArbitraryDetail(t, grpccodes.FailedPrecondition)
+			decoded := FromGRPCStatus(origin)
+			test.mutate(decoded)
+
+			got := status.Convert(decoded)
+			if got.Code() != grpccodes.FailedPrecondition {
+				t.Fatalf("transport code = %s, want FailedPrecondition", got.Code())
+			}
+			if got.Message() != decoded.Message {
+				t.Fatalf("transport message = %q, want current %q", got.Message(), decoded.Message)
+			}
+			roundTrip := FromGRPCStatus(got)
+			if roundTrip.Code != decoded.Code || roundTrip.Message != decoded.Message ||
+				roundTrip.Source != decoded.Source || roundTrip.HTTPStatus != decoded.HTTPStatus ||
+				!reflect.DeepEqual(roundTrip.Details, decoded.Details) {
+				t.Fatalf("rebuilt CommonError = %#v, want current %#v", roundTrip, decoded)
+			}
+			if len(got.Details()) != 1 {
+				t.Fatalf("rebuilt transport retained arbitrary origin details: %#v", got.Details())
+			}
+		})
+	}
+}
+
+func TestDecodedCommonErrorShallowCopyDoesNotExposeStaleTransportStatus(t *testing.T) {
+	origin := commonErrorStatusWithArbitraryDetail(t, grpccodes.PermissionDenied)
+	decoded := FromGRPCStatus(origin)
+	copy := *decoded
+	copy.Message = "copy message"
+	copy.Details = map[string]string{"reason": "copy"}
+
+	copyStatus := status.Convert(&copy)
+	if copyStatus.Code() != grpccodes.PermissionDenied || copyStatus.Message() != copy.Message {
+		t.Fatalf("copy status = %v, want PermissionDenied with %q", copyStatus, copy.Message)
+	}
+	copyRoundTrip := FromGRPCStatus(copyStatus)
+	if !reflect.DeepEqual(copyRoundTrip.Details, copy.Details) {
+		t.Fatalf("copy status details = %#v, want %#v", copyRoundTrip.Details, copy.Details)
+	}
+	if got := status.Convert(decoded); !proto.Equal(got.Proto(), origin.Proto()) {
+		t.Fatalf("copy mutation changed unchanged source status: got %v, want %v", got.Proto(), origin.Proto())
+	}
+}
+
+func TestCommonErrorUnmarshalJSONClearsTransportStatusAndCause(t *testing.T) {
+	decoded := FromGRPCStatus(commonErrorStatusWithArbitraryDetail(t, grpccodes.PermissionDenied))
+	decoded.cause = stderrors.New("stale cause")
+	replacement := New(codes.Internal, 503, "replacement").WithDetails(map[string]string{"reason": "json reuse"})
+	data, err := json.Marshal(replacement)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, decoded); err != nil {
+		t.Fatal(err)
+	}
+
+	if decoded.Unwrap() != nil {
+		t.Fatalf("reused CommonError retained cause %v", decoded.Unwrap())
+	}
+	got := status.Convert(decoded)
+	if got.Code() != grpccodes.Internal || got.Message() != replacement.Message {
+		t.Fatalf("reused status = %v, want Internal with %q", got, replacement.Message)
+	}
+	roundTrip := FromGRPCStatus(got)
+	if !reflect.DeepEqual(roundTrip.Details, replacement.Details) {
+		t.Fatalf("reused status details = %#v, want %#v", roundTrip.Details, replacement.Details)
+	}
+}
+
+func TestDecodedCommonErrorDoesNotExposeCachedTransportProto(t *testing.T) {
+	origin := commonErrorStatusWithArbitraryDetail(t, grpccodes.ResourceExhausted)
+	decoded := FromGRPCStatus(origin)
+	first := decoded.GRPCStatus().Proto()
+	first.Code = int32(grpccodes.Internal)
+	first.Message = "mutated returned proto"
+	first.Details = nil
+	if got := decoded.GRPCStatus(); !proto.Equal(got.Proto(), origin.Proto()) {
+		t.Fatalf("caller mutated cached transport status: got %v, want %v", got.Proto(), origin.Proto())
+	}
+}
+
+func commonErrorStatusWithArbitraryDetail(t *testing.T, code grpccodes.Code) *status.Status {
+	t.Helper()
+	base := ToGRPCStatusWithCode(
+		New(codes.InvalidParam, 400, "origin message").WithDetails(map[string]string{"reason": "origin"}),
+		code,
+	)
+	withArbitraryDetail, err := base.WithDetails(wrapperspb.Int32(42))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return withArbitraryDetail
 }
 
 func TestToGRPCStatus_KnownCodes(t *testing.T) {

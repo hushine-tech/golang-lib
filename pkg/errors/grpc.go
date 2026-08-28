@@ -57,14 +57,20 @@ func ToGRPCStatus(ce *CommonError) *status.Status {
 	return ce.GRPCStatus()
 }
 
-// GRPCStatus preserves the exact transport status when CommonError originated
-// from gRPC, and derives one from the business code for locally-created errors.
+// GRPCStatus preserves an originating transport status exactly while the
+// CommonError's visible fields remain unchanged. After enrichment or mutation,
+// it rebuilds the status from the current fields while retaining the original
+// transport code. Arbitrary non-CommonError details are not retained after a
+// visible mutation.
 func (ce *CommonError) GRPCStatus() *status.Status {
 	if ce == nil {
 		return status.New(grpccodes.OK, "")
 	}
 	if ce.grpcStatus != nil {
-		return ce.grpcStatus
+		if ce.grpcOrigin.matches(ce) {
+			return status.FromProto(ce.grpcStatus.Proto())
+		}
+		return ToGRPCStatusWithCode(ce, ce.grpcStatus.Code())
 	}
 	grpcCode, ok := codeToGRPC[ce.Code]
 	if !ok {
@@ -107,7 +113,7 @@ func FromGRPCStatus(st *status.Status) *CommonError {
 		if sv, ok := detail.(*wrapperspb.StringValue); ok {
 			var ce CommonError
 			if err := json.Unmarshal([]byte(sv.GetValue()), &ce); err == nil && ce.Code != 0 {
-				ce.grpcStatus = st
+				ce.rememberGRPCStatus(st)
 				return &ce
 			}
 		}
@@ -123,10 +129,16 @@ func FromGRPCStatus(st *status.Status) *CommonError {
 		httpStatus = 500
 	}
 
-	return &CommonError{
+	ce := &CommonError{
 		Code:       code,
 		Message:    st.Message(),
 		HTTPStatus: httpStatus,
-		grpcStatus: st,
 	}
+	ce.rememberGRPCStatus(st)
+	return ce
+}
+
+func (ce *CommonError) rememberGRPCStatus(st *status.Status) {
+	ce.grpcStatus = status.FromProto(st.Proto())
+	ce.grpcOrigin = snapshotCommonError(ce)
 }

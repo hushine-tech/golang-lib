@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	stderrors "errors"
 	"fmt"
+	"maps"
 
 	"github.com/hushine-tech/golang-lib/pkg/errors/codes"
 	"google.golang.org/grpc/status"
@@ -21,6 +22,15 @@ type CommonError struct {
 	Details    map[string]string `json:"details,omitempty"`
 	cause      error
 	grpcStatus *status.Status
+	grpcOrigin commonErrorSnapshot
+}
+
+type commonErrorSnapshot struct {
+	code       int
+	message    string
+	source     string
+	httpStatus int
+	details    map[string]string
 }
 
 // Error implements the error interface.
@@ -97,6 +107,9 @@ func (e *CommonError) UnmarshalJSON(data []byte) error {
 	e.Source = a.Source
 	e.HTTPStatus = a.HTTPStatus
 	e.Details = cloneDetails(a.Details)
+	e.cause = nil
+	e.grpcStatus = nil
+	e.grpcOrigin = commonErrorSnapshot{}
 	return nil
 }
 
@@ -126,6 +139,24 @@ func cloneDetails(details map[string]string) map[string]string {
 		copy[key] = value
 	}
 	return copy
+}
+
+func snapshotCommonError(e *CommonError) commonErrorSnapshot {
+	return commonErrorSnapshot{
+		code:       e.Code,
+		message:    e.Message,
+		source:     e.Source,
+		httpStatus: e.HTTPStatus,
+		details:    cloneDetails(e.Details),
+	}
+}
+
+func (snapshot commonErrorSnapshot) matches(e *CommonError) bool {
+	return snapshot.code == e.Code &&
+		snapshot.message == e.Message &&
+		snapshot.source == e.Source &&
+		snapshot.httpStatus == e.HTTPStatus &&
+		maps.Equal(snapshot.details, e.Details)
 }
 
 // --- Constructor functions ---
