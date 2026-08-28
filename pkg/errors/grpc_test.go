@@ -7,6 +7,7 @@ import (
 	"github.com/hushine-tech/golang-lib/pkg/errors/codes"
 	grpccodes "google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestGRPCStatusRoundTripPreservesStructuredDetails(t *testing.T) {
@@ -37,6 +38,37 @@ func TestToGRPCStatusWithCodePreservesExplicitTransportCode(t *testing.T) {
 	decoded := FromGRPCStatus(got)
 	if decoded.Details["code"] != "RUNTIME_DEPENDENCY_PROFILE_MISMATCH" {
 		t.Fatalf("decoded details = %#v", decoded.Details)
+	}
+}
+
+func TestFromGRPCStatusErrorRoundTripPreservesExactTransportStatus(t *testing.T) {
+	for _, code := range []grpccodes.Code{
+		grpccodes.FailedPrecondition,
+		grpccodes.PermissionDenied,
+		grpccodes.Unavailable,
+		grpccodes.ResourceExhausted,
+	} {
+		t.Run(code.String(), func(t *testing.T) {
+			structured := ToGRPCStatusWithCode(
+				New(codes.InvalidParam, 400, "structured transport failure").WithDetails(
+					map[string]string{"reason": "round-trip"},
+				),
+				code,
+			)
+			decoded := FromGRPCStatus(structured)
+			if got := status.Convert(decoded); !proto.Equal(got.Proto(), structured.Proto()) {
+				t.Fatalf("structured status round trip = %v, want %v", got.Proto(), structured.Proto())
+			}
+			if got := ToGRPCStatus(decoded); !proto.Equal(got.Proto(), structured.Proto()) {
+				t.Fatalf("structured CommonError re-encode = %v, want %v", got.Proto(), structured.Proto())
+			}
+
+			plain := status.New(code, "plain transport failure")
+			fallback := FromGRPCStatus(plain)
+			if got := status.Convert(fallback); !proto.Equal(got.Proto(), plain.Proto()) {
+				t.Fatalf("fallback status round trip = %v, want %v", got.Proto(), plain.Proto())
+			}
+		})
 	}
 }
 

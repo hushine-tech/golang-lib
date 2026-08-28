@@ -54,7 +54,18 @@ func ToGRPCStatus(ce *CommonError) *status.Status {
 	if ce == nil {
 		return status.New(grpccodes.OK, "")
 	}
+	return ce.GRPCStatus()
+}
 
+// GRPCStatus preserves the exact transport status when CommonError originated
+// from gRPC, and derives one from the business code for locally-created errors.
+func (ce *CommonError) GRPCStatus() *status.Status {
+	if ce == nil {
+		return status.New(grpccodes.OK, "")
+	}
+	if ce.grpcStatus != nil {
+		return ce.grpcStatus
+	}
 	grpcCode, ok := codeToGRPC[ce.Code]
 	if !ok {
 		grpcCode = grpccodes.Internal
@@ -96,6 +107,7 @@ func FromGRPCStatus(st *status.Status) *CommonError {
 		if sv, ok := detail.(*wrapperspb.StringValue); ok {
 			var ce CommonError
 			if err := json.Unmarshal([]byte(sv.GetValue()), &ce); err == nil && ce.Code != 0 {
+				ce.grpcStatus = st
 				return &ce
 			}
 		}
@@ -115,5 +127,6 @@ func FromGRPCStatus(st *status.Status) *CommonError {
 		Code:       code,
 		Message:    st.Message(),
 		HTTPStatus: httpStatus,
+		grpcStatus: st,
 	}
 }

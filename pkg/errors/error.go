@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/hushine-tech/golang-lib/pkg/errors/codes"
+	"google.golang.org/grpc/status"
 )
 
 // CommonError is a structured error carrying a business error code,
@@ -19,6 +20,7 @@ type CommonError struct {
 	HTTPStatus int               `json:"http_status"`
 	Details    map[string]string `json:"details,omitempty"`
 	cause      error
+	grpcStatus *status.Status
 }
 
 // Error implements the error interface.
